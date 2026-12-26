@@ -1,0 +1,359 @@
+{
+  "entities": {
+    "SharedDealRoom": {
+      "title": "SharedDealRoom",
+      "description": "A collaborative client project deal room linked to a Google Drive folder with email-invited viewers/reviewers, branding, approval policy, Start Here picks, and auto-phase rules.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "driveFolderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "driveFolderName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "accentTone": {
+          "type": "string",
+          "enum": ["slate", "cobalt", "emerald", "amber"]
+        },
+        "pinned": { "type": "boolean" },
+        "approvalMode": {
+          "type": "string",
+          "enum": ["single_status", "per_reviewer", "owner_final"]
+        },
+        "logoUrl": { "type": "string", "maxLength": 600 },
+        "coverImageUrl": { "type": "string", "maxLength": 600 },
+        "sharedEmails": { "type": "array", "description": "Max 25 normalized lowercase collaborator emails." },
+        "viewerEmails": { "type": "array", "description": "Max 25 normalized lowercase viewer emails." },
+        "reviewerEmails": { "type": "array", "description": "Max 25 normalized lowercase reviewer emails." },
+        "featuredFileIds": { "type": "array", "description": "Max 8 pinned Start Here Google Drive file IDs." },
+        "phaseRules": { "type": "array", "description": "Max 12 custom { keyword, phase } auto-classification rules." },
+        "archived": { "type": "boolean" },
+        "welcomeMessage": { "type": "string", "maxLength": 800 },
+        "targetDate": { "type": "string", "maxLength": 40 },
+        "keyContactName": { "type": "string", "maxLength": 120 },
+        "keyContactEmail": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "clientName",
+        "description",
+        "driveFolderId",
+        "driveFolderName",
+        "accentTone",
+        "pinned",
+        "approvalMode",
+        "logoUrl",
+        "coverImageUrl",
+        "sharedEmails",
+        "viewerEmails",
+        "reviewerEmails",
+        "featuredFileIds",
+        "phaseRules",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Collaborator invite record and Drive sharing status inside a deal room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["viewer", "reviewer"] },
+        "drivePermissionId": { "type": "string", "maxLength": 128 },
+        "driveAccessStatus": { "type": "string", "enum": ["shared", "manual", "pending", "error"] },
+        "invitedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId",
+        "email",
+        "displayName",
+        "role",
+        "drivePermissionId",
+        "driveAccessStatus",
+        "invitedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FileMeta": {
+      "title": "FileMeta",
+      "description": "Deliverable curation, phase override, summary note, and approval status inside a deal room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phase": { "type": "string", "enum": ["briefs", "decks", "specs", "deliverables", "commercials"] },
+        "summaryNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "in_review", "changes_requested", "approved"] },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "lastStatusBy": { "type": "string", "maxLength": 120 },
+        "lastStatusAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId",
+        "fileId",
+        "phase",
+        "summaryNote",
+        "status",
+        "lastStatusBy",
+        "lastStatusAt",
+        "updatedAt"
+      ]
+    },
+    "DeliverableSignoff": {
+      "title": "DeliverableSignoff",
+      "description": "Per-reviewer individual approval decision or recommendation for a deliverable.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewerEmail": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "reviewerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "decision": { "type": "string", "enum": ["approved", "changes_requested", "recommended"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId",
+        "fileId",
+        "reviewerUid",
+        "reviewerEmail",
+        "reviewerName",
+        "decision",
+        "note",
+        "updatedAt"
+      ]
+    },
+    "ReviewComment": {
+      "title": "ReviewComment",
+      "description": "Stakeholder review comment linked to a deliverable file inside a deal room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorEmail": { "type": "string", "maxLength": 180 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId",
+        "fileId",
+        "fileName",
+        "authorUid",
+        "authorName",
+        "authorEmail",
+        "body",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Project milestone checklist item tied to linked Google Drive deliverables.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "in_review", "completed"] },
+        "linkedFileIds": { "type": "array", "description": "Max 10 linked Google Drive file IDs." },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId",
+        "title",
+        "dueDate",
+        "status",
+        "linkedFileIds",
+        "order",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Immutable append-only audit log entry capturing client review visits, file views, sign-off decisions, status updates, uploads, notes, and collaborator access changes.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": {
+          "type": "string",
+          "enum": [
+            "room_visit",
+            "file_view",
+            "signoff_decision",
+            "status_change",
+            "file_uploaded",
+            "file_created",
+            "comment_added",
+            "comment_resolved",
+            "member_invited",
+            "member_removed"
+          ]
+        },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "actorRole": { "type": "string", "enum": ["owner", "reviewer", "viewer"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetName": { "type": "string", "maxLength": 255 },
+        "detail": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId",
+        "type",
+        "actorUid",
+        "actorName",
+        "actorEmail",
+        "actorRole",
+        "targetId",
+        "targetName",
+        "detail",
+        "createdAt"
+      ]
+    },
+    "RoomTemplate": {
+      "title": "RoomTemplate",
+      "description": "Reusable deal-room setup template capturing approval mode, accent tone, auto-phase keyword rules, and starter milestone titles.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 300 },
+        "accentTone": { "type": "string", "enum": ["slate", "cobalt", "emerald", "amber"] },
+        "approvalMode": { "type": "string", "enum": ["single_status", "per_reviewer", "owner_final"] },
+        "phaseRules": { "type": "array", "description": "Max 12 custom { keyword, phase } auto-classification rules." },
+        "milestoneTitles": { "type": "array", "description": "Max 15 starter milestone titles." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "description",
+        "accentTone",
+        "approvalMode",
+        "phaseRules",
+        "milestoneTitles",
+        "createdAt"
+      ]
+    },
+    "EmailDigestSchedule": {
+      "title": "EmailDigestSchedule",
+      "description": "Owner-configured automated email digest schedule summarizing client engagement, reviews, and sign-offs for a deal room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "frequency": { "type": "string", "enum": ["daily", "weekly", "biweekly", "monthly"] },
+        "dayOfWeek": { "type": "number" },
+        "dayOfMonth": { "type": "number" },
+        "sendTime": { "type": "string", "minLength": 5, "maxLength": 8, "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "timezone": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recipients": { "type": "array", "description": "Max 10 normalized recipient email addresses." },
+        "lookbackDays": { "type": "number" },
+        "includeEngagement": { "type": "boolean" },
+        "includeReviews": { "type": "boolean" },
+        "includeSignoffs": { "type": "boolean" },
+        "includeMilestones": { "type": "boolean" },
+        "customIntro": { "type": "string", "maxLength": 400 },
+        "nextRunIso": { "type": "string", "maxLength": 40 },
+        "lastSentIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId",
+        "ownerId",
+        "enabled",
+        "frequency",
+        "dayOfWeek",
+        "dayOfMonth",
+        "sendTime",
+        "timezone",
+        "recipients",
+        "lookbackDays",
+        "includeEngagement",
+        "includeReviews",
+        "includeSignoffs",
+        "includeMilestones",
+        "customIntro",
+        "nextRunIso",
+        "lastSentIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/SharedDealRoom" },
+      "description": "Shared top-level client project deal rooms."
+    },
+    "/rooms/{roomId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Invited viewers and reviewers with Google Drive permission status."
+    },
+    "/rooms/{roomId}/fileMeta/{fileId}": {
+      "schema": { "$ref": "#/entities/FileMeta" },
+      "description": "Curated phase, note, and approval status per Google Drive file."
+    },
+    "/rooms/{roomId}/fileMeta/{fileId}/signoffs/{signoffId}": {
+      "schema": { "$ref": "#/entities/DeliverableSignoff" },
+      "description": "Individual per-reviewer sign-offs and recommendations."
+    },
+    "/rooms/{roomId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ReviewComment" },
+      "description": "Stakeholder review notes inside a deal room."
+    },
+    "/rooms/{roomId}/milestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/Milestone" },
+      "description": "Project milestone checklist items linked to Drive deliverables."
+    },
+    "/rooms/{roomId}/auditEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Immutable append-only activity audit log entries streamed in real time."
+    },
+    "/rooms/{roomId}/digestSchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/EmailDigestSchedule" },
+      "description": "Owner-only automated email digest schedules for client engagement, reviews, and sign-offs."
+    },
+    "/users/{userId}/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/SharedDealRoom" },
+      "description": "Legacy v1 private rooms kept readable/deletable strictly by owner for migration."
+    },
+    "/users/{userId}/roomTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/RoomTemplate" },
+      "description": "Reusable deal-room templates owned privately by each user."
+    }
+  }
+}

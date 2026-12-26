@@ -1,0 +1,712 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function roomPath(roomId) {
+      return /databases/$(database)/documents/rooms/$(roomId);
+    }
+
+    function getRoom(roomId) {
+      return get(roomPath(roomId)).data;
+    }
+
+    function isRoomOwnerData(room) {
+      return isSignedIn() && room.ownerId == request.auth.uid;
+    }
+
+    function isRoomReviewerData(room) {
+      return hasVerifiedEmail() && userEmailLower() in room.reviewerEmails;
+    }
+
+    function isRoomViewerData(room) {
+      return hasVerifiedEmail() && userEmailLower() in room.viewerEmails;
+    }
+
+    function isRoomMemberData(room) {
+      return isRoomOwnerData(room)
+        || isRoomReviewerData(room)
+        || isRoomViewerData(room);
+    }
+
+    function isRoomOwner(roomId) {
+      return exists(roomPath(roomId)) && isRoomOwnerData(getRoom(roomId));
+    }
+
+    function isRoomReviewerOrOwner(roomId) {
+      return exists(roomPath(roomId)) && (
+        isRoomOwnerData(getRoom(roomId)) || isRoomReviewerData(getRoom(roomId))
+      );
+    }
+
+    function isRoomMember(roomId) {
+      return exists(roomPath(roomId)) && isRoomMemberData(getRoom(roomId));
+    }
+
+    // ---------- Enum & List Helpers ----------
+    function isValidAccentTone(tone) {
+      return tone in ['slate', 'cobalt', 'emerald', 'amber'];
+    }
+
+    function isValidApprovalMode(mode) {
+      return mode in ['single_status', 'per_reviewer', 'owner_final'];
+    }
+
+    function isValidMemberRole(role) {
+      return role in ['viewer', 'reviewer'];
+    }
+
+    function isValidDriveAccessStatus(status) {
+      return status in ['shared', 'manual', 'pending', 'error'];
+    }
+
+    function isValidPhase(phase) {
+      return phase in ['briefs', 'decks', 'specs', 'deliverables', 'commercials'];
+    }
+
+    function isValidDeliverableStatus(status) {
+      return status in ['draft', 'in_review', 'changes_requested', 'approved'];
+    }
+
+    function isValidSignoffDecision(decision) {
+      return decision in ['approved', 'changes_requested', 'recommended'];
+    }
+
+    function isValidCommentStatus(status) {
+      return status in ['open', 'resolved'];
+    }
+
+    function isValidMilestoneStatus(status) {
+      return status in ['pending', 'in_review', 'completed'];
+    }
+
+    function isValidDigestFrequency(freq) {
+      return freq in ['daily', 'weekly', 'biweekly', 'monthly'];
+    }
+
+    function isValidSendTime(value) {
+      return value is string
+        && value.size() >= 5
+        && value.size() <= 8
+        && value.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidAuditEventType(type) {
+      return type in [
+        'room_visit',
+        'file_view',
+        'signoff_decision',
+        'status_change',
+        'file_uploaded',
+        'file_created',
+        'comment_added',
+        'comment_resolved',
+        'member_invited',
+        'member_removed'
+      ];
+    }
+
+    function isValidAuditActorRole(role) {
+      return role in ['owner', 'reviewer', 'viewer'];
+    }
+
+    function isValidOptionalTargetId(id) {
+      return id is string && (id == '' || isValidId(id));
+    }
+
+    function matchesActualRoomRole(room, claimedRole) {
+      return (claimedRole == 'owner' && isRoomOwnerData(room))
+        || (claimedRole == 'reviewer' && isRoomReviewerData(room))
+        || (claimedRole == 'viewer' && isRoomViewerData(room));
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidPhaseRulesList(arr) {
+      return arr is list
+        && arr.size() <= 12
+        && (arr.size() == 0 || (arr[0] is map && arr[0].keys().hasOnly(['keyword', 'phase'])));
+    }
+
+    function isValidOptionalUrl(url) {
+      return url is string
+        && url.size() <= 600
+        && (url == '' || url.matches('^https://.*'));
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidSharedDealRoom(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'clientName', 'description',
+          'driveFolderId', 'driveFolderName', 'accentTone', 'pinned',
+          'approvalMode', 'logoUrl', 'coverImageUrl',
+          'sharedEmails', 'viewerEmails', 'reviewerEmails',
+          'featuredFileIds', 'phaseRules', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'clientName', 'description',
+          'driveFolderId', 'driveFolderName', 'accentTone', 'pinned',
+          'approvalMode', 'logoUrl', 'coverImageUrl',
+          'sharedEmails', 'viewerEmails', 'reviewerEmails',
+          'featuredFileIds', 'phaseRules',
+          'archived', 'welcomeMessage', 'targetDate', 'keyContactName', 'keyContactEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 100
+        && data.description is string && data.description.size() <= 500
+        && data.driveFolderId is string && isValidId(data.driveFolderId)
+        && data.driveFolderName is string && data.driveFolderName.size() >= 1 && data.driveFolderName.size() <= 200
+        && data.accentTone is string && isValidAccentTone(data.accentTone)
+        && data.pinned is bool
+        && data.approvalMode is string && isValidApprovalMode(data.approvalMode)
+        && isValidOptionalUrl(data.logoUrl)
+        && isValidOptionalUrl(data.coverImageUrl)
+        && isValidBoundedStringList(data.sharedEmails, 25)
+        && isValidBoundedStringList(data.viewerEmails, 25)
+        && isValidBoundedStringList(data.reviewerEmails, 25)
+        && isValidBoundedStringList(data.featuredFileIds, 8)
+        && isValidPhaseRulesList(data.phaseRules)
+        && (!('archived' in data) || data.archived is bool)
+        && (!('welcomeMessage' in data) || (data.welcomeMessage is string && data.welcomeMessage.size() <= 800))
+        && (!('targetDate' in data) || (data.targetDate is string && data.targetDate.size() <= 40))
+        && (!('keyContactName' in data) || (data.keyContactName is string && data.keyContactName.size() <= 120))
+        && (!('keyContactEmail' in data) || (data.keyContactEmail is string && data.keyContactEmail.size() <= 180))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomMember(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'email', 'displayName', 'role',
+          'drivePermissionId', 'driveAccessStatus', 'invitedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'email', 'displayName', 'role',
+          'drivePermissionId', 'driveAccessStatus', 'invitedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidId(data.roomId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.role is string && isValidMemberRole(data.role)
+        && data.drivePermissionId is string && data.drivePermissionId.size() <= 128
+        && data.driveAccessStatus is string && isValidDriveAccessStatus(data.driveAccessStatus)
+        && data.invitedBy is string && isValidId(data.invitedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFileMeta(data, roomId, fileId) {
+      return data.keys().hasAll([
+          'roomId', 'fileId', 'phase', 'summaryNote',
+          'status', 'lastStatusBy', 'lastStatusAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'fileId', 'phase', 'summaryNote',
+          'status', 'dueDate', 'lastStatusBy', 'lastStatusAt', 'updatedAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidId(data.roomId)
+        && data.fileId is string && data.fileId == fileId && isValidId(data.fileId)
+        && data.phase is string && isValidPhase(data.phase)
+        && data.summaryNote is string && data.summaryNote.size() <= 500
+        && data.status is string && isValidDeliverableStatus(data.status)
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 40))
+        && data.lastStatusBy is string && data.lastStatusBy.size() <= 120
+        && data.lastStatusAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSignoff(data, roomId, fileId, signoffId) {
+      return data.keys().hasAll([
+          'roomId', 'fileId', 'reviewerUid', 'reviewerEmail',
+          'reviewerName', 'decision', 'note', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'fileId', 'reviewerUid', 'reviewerEmail',
+          'reviewerName', 'decision', 'note', 'updatedAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidId(data.roomId)
+        && data.fileId is string && data.fileId == fileId && isValidId(data.fileId)
+        && data.reviewerUid is string && data.reviewerUid == signoffId && isValidId(data.reviewerUid)
+        && data.reviewerEmail is string && data.reviewerEmail.size() >= 3 && data.reviewerEmail.size() <= 180
+        && data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 120
+        && data.decision is string && isValidSignoffDecision(data.decision)
+        && data.note is string && data.note.size() <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReviewComment(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'fileId', 'fileName', 'authorUid',
+          'authorName', 'authorEmail', 'body', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'fileId', 'fileName', 'authorUid',
+          'authorName', 'authorEmail', 'body', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidId(data.roomId)
+        && data.fileId is string && isValidId(data.fileId)
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.authorEmail is string && data.authorEmail.size() <= 180
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1500
+        && data.status is string && isValidCommentStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMilestone(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'title', 'dueDate', 'status',
+          'linkedFileIds', 'order', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'title', 'dueDate', 'status',
+          'linkedFileIds', 'order', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidId(data.roomId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.dueDate is string && data.dueDate.size() <= 40
+        && data.status is string && isValidMilestoneStatus(data.status)
+        && isValidBoundedStringList(data.linkedFileIds, 10)
+        && data.order is number
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEvent(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'type', 'actorUid', 'actorName', 'actorEmail',
+          'actorRole', 'targetId', 'targetName', 'detail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'type', 'actorUid', 'actorName', 'actorEmail',
+          'actorRole', 'targetId', 'targetName', 'detail', 'createdAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidId(data.roomId)
+        && data.type is string && isValidAuditEventType(data.type)
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 180
+        && data.actorRole is string && isValidAuditActorRole(data.actorRole)
+        && isValidOptionalTargetId(data.targetId)
+        && data.targetName is string && data.targetName.size() <= 255
+        && data.detail is string && data.detail.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoomTemplate(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'description', 'accentTone',
+          'approvalMode', 'phaseRules', 'milestoneTitles', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'description', 'accentTone',
+          'approvalMode', 'phaseRules', 'milestoneTitles', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 300
+        && data.accentTone is string && isValidAccentTone(data.accentTone)
+        && data.approvalMode is string && isValidApprovalMode(data.approvalMode)
+        && isValidPhaseRulesList(data.phaseRules)
+        && isValidBoundedStringList(data.milestoneTitles, 15)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDigestSchedule(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'ownerId', 'enabled', 'frequency',
+          'dayOfWeek', 'dayOfMonth', 'sendTime', 'timezone',
+          'recipients', 'lookbackDays',
+          'includeEngagement', 'includeReviews', 'includeSignoffs', 'includeMilestones',
+          'customIntro', 'nextRunIso', 'lastSentIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'ownerId', 'enabled', 'frequency',
+          'dayOfWeek', 'dayOfMonth', 'sendTime', 'timezone',
+          'recipients', 'lookbackDays',
+          'includeEngagement', 'includeReviews', 'includeSignoffs', 'includeMilestones',
+          'customIntro', 'nextRunIso', 'lastSentIso', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidId(data.roomId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.enabled is bool
+        && data.frequency is string && isValidDigestFrequency(data.frequency)
+        && data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6
+        && data.dayOfMonth is number && data.dayOfMonth >= 1 && data.dayOfMonth <= 28
+        && isValidSendTime(data.sendTime)
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && isValidBoundedStringList(data.recipients, 10)
+        && data.lookbackDays is number && data.lookbackDays >= 1 && data.lookbackDays <= 90
+        && data.includeEngagement is bool
+        && data.includeReviews is bool
+        && data.includeSignoffs is bool
+        && data.includeMilestones is bool
+        && data.customIntro is string && data.customIntro.size() <= 400
+        && data.nextRunIso is string && data.nextRunIso.size() <= 40
+        && data.lastSentIso is string && data.lastSentIso.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- Shared Top-Level Deal Rooms ----------
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && isRoomMemberData(existing());
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid
+        || (hasVerifiedEmail() && userEmailLower() in existing().sharedEmails)
+      );
+
+      allow create: if hasVerifiedEmail()
+        && isValidId(roomId)
+        && isValidSharedDealRoom(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if hasVerifiedEmail()
+        && isValidId(roomId)
+        && isValidSharedDealRoom(incoming())
+        && isRoomOwnerData(existing())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Edit room details, branding, approval policy, phase rules, welcome brief
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'clientName', 'description', 'driveFolderId', 'driveFolderName',
+            'accentTone', 'approvalMode', 'logoUrl', 'coverImageUrl', 'phaseRules',
+            'welcomeMessage', 'targetDate', 'keyContactName', 'keyContactEmail', 'updatedAt'
+          ])
+          // Action: Toggle pin status
+          || incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+          // Action: Toggle archived status
+          || incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt'])
+          // Action: Update collaborator lists
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'sharedEmails', 'viewerEmails', 'reviewerEmails', 'updatedAt'
+          ])
+          // Action: Update pinned Start Here files
+          || incoming().diff(existing()).affectedKeys().hasOnly(['featuredFileIds', 'updatedAt'])
+        );
+
+      allow delete: if hasVerifiedEmail()
+        && isValidId(roomId)
+        && isRoomOwnerData(existing());
+
+      // ---- Collaborator Members ----
+      match /members/{memberId} {
+        allow get: if isValidId(roomId) && isValidId(memberId) && isRoomMember(roomId);
+        allow list: if isRoomMember(roomId);
+
+        allow create: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(memberId)
+          && isValidRoomMember(incoming(), roomId)
+          && incoming().invitedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isRoomOwner(roomId);
+
+        allow update: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(memberId)
+          && isValidRoomMember(incoming(), roomId)
+          && incoming().roomId == existing().roomId
+          && incoming().email == existing().email
+          && incoming().invitedBy == existing().invitedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'role', 'drivePermissionId', 'driveAccessStatus', 'updatedAt'
+          ])
+          && isRoomOwner(roomId);
+
+        allow delete: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(memberId)
+          && isRoomOwner(roomId);
+      }
+
+      // ---- Deliverable Curation & Status ----
+      match /fileMeta/{fileId} {
+        allow get: if isValidId(roomId) && isValidId(fileId) && isRoomMember(roomId);
+        allow list: if isRoomMember(roomId);
+
+        allow create: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(fileId)
+          && isValidFileMeta(incoming(), roomId, fileId)
+          && incoming().lastStatusAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            isRoomOwner(roomId)
+            || (isRoomReviewerOrOwner(roomId) && getRoom(roomId).approvalMode == 'single_status')
+          );
+
+        allow update: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(fileId)
+          && isValidFileMeta(incoming(), roomId, fileId)
+          && incoming().roomId == existing().roomId
+          && incoming().fileId == existing().fileId
+          && incoming().updatedAt == request.time
+          && (
+            (isRoomOwner(roomId) && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'summaryNote', 'dueDate', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'summaryNote', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['dueDate', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastStatusBy', 'lastStatusAt', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'summaryNote', 'dueDate', 'status', 'lastStatusBy', 'lastStatusAt', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'summaryNote', 'status', 'lastStatusBy', 'lastStatusAt', 'updatedAt'])
+            ))
+            || (
+              isRoomReviewerOrOwner(roomId)
+              && getRoom(roomId).approvalMode == 'single_status'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastStatusBy', 'lastStatusAt', 'updatedAt'])
+              && incoming().lastStatusAt == request.time
+            )
+          );
+
+        allow delete: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(fileId)
+          && isRoomOwner(roomId);
+
+        // ---- Per-Reviewer Individual Sign-Offs ----
+        match /signoffs/{signoffId} {
+          allow get: if isValidId(roomId) && isValidId(fileId) && isValidId(signoffId) && isRoomMember(roomId);
+          allow list: if isRoomMember(roomId);
+
+          allow create: if hasVerifiedEmail()
+            && isValidId(roomId) && isValidId(fileId) && isValidId(signoffId)
+            && isValidSignoff(incoming(), roomId, fileId, signoffId)
+            && incoming().reviewerUid == request.auth.uid
+            && incoming().reviewerEmail == userEmailLower()
+            && incoming().updatedAt == request.time
+            && isRoomReviewerOrOwner(roomId)
+            && (
+              isRoomOwner(roomId)
+              || getRoom(roomId).approvalMode != 'owner_final'
+              || incoming().decision == 'recommended'
+            );
+
+          allow update: if hasVerifiedEmail()
+            && isValidId(roomId) && isValidId(fileId) && isValidId(signoffId)
+            && isValidSignoff(incoming(), roomId, fileId, signoffId)
+            && incoming().roomId == existing().roomId
+            && incoming().fileId == existing().fileId
+            && incoming().reviewerUid == existing().reviewerUid
+            && incoming().reviewerEmail == existing().reviewerEmail
+            && incoming().reviewerUid == request.auth.uid
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['decision', 'note', 'reviewerName', 'updatedAt'])
+            && isRoomReviewerOrOwner(roomId)
+            && (
+              isRoomOwner(roomId)
+              || getRoom(roomId).approvalMode != 'owner_final'
+              || incoming().decision == 'recommended'
+            );
+
+          allow delete: if hasVerifiedEmail()
+            && isValidId(roomId) && isValidId(fileId) && isValidId(signoffId)
+            && (existing().reviewerUid == request.auth.uid || isRoomOwner(roomId));
+        }
+      }
+
+      // ---- Review Comments ----
+      match /comments/{commentId} {
+        allow get: if isValidId(roomId) && isValidId(commentId) && isRoomMember(roomId);
+        allow list: if isRoomMember(roomId);
+
+        allow create: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(commentId)
+          && isValidReviewComment(incoming(), roomId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().authorEmail == userEmailLower()
+          && incoming().status == 'open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isRoomReviewerOrOwner(roomId);
+
+        allow update: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(commentId)
+          && isValidReviewComment(incoming(), roomId)
+          && incoming().roomId == existing().roomId
+          && incoming().fileId == existing().fileId
+          && incoming().fileName == existing().fileName
+          && incoming().authorUid == existing().authorUid
+          && incoming().authorEmail == existing().authorEmail
+          && incoming().authorName == existing().authorName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().authorUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['body', 'updatedAt']))
+            || (isRoomReviewerOrOwner(roomId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+
+        allow delete: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(commentId)
+          && (existing().authorUid == request.auth.uid || isRoomOwner(roomId));
+      }
+
+      // ---- Milestones ----
+      match /milestones/{milestoneId} {
+        allow get: if isValidId(roomId) && isValidId(milestoneId) && isRoomMember(roomId);
+        allow list: if isRoomMember(roomId);
+
+        allow create: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(milestoneId)
+          && isValidMilestone(incoming(), roomId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isRoomOwner(roomId);
+
+        allow update: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(milestoneId)
+          && isValidMilestone(incoming(), roomId)
+          && incoming().roomId == existing().roomId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'dueDate', 'status', 'linkedFileIds', 'order', 'updatedAt'
+          ])
+          && isRoomOwner(roomId);
+
+        allow delete: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(milestoneId)
+          && isRoomOwner(roomId);
+      }
+
+      // ---- Real-Time Activity Audit Log (Append-Only, Immutable) ----
+      match /auditEvents/{eventId} {
+        allow get: if isValidId(roomId) && isValidId(eventId) && isRoomMember(roomId);
+        allow list: if isRoomMember(roomId);
+
+        allow create: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(eventId)
+          && isValidAuditEvent(incoming(), roomId)
+          && incoming().actorUid == request.auth.uid
+          && incoming().actorEmail == userEmailLower()
+          && incoming().createdAt == request.time
+          && exists(roomPath(roomId))
+          && matchesActualRoomRole(getRoom(roomId), incoming().actorRole)
+          && (
+            (incoming().type in ['room_visit', 'file_view'] && isRoomMemberData(getRoom(roomId)))
+            || (incoming().type in ['signoff_decision', 'status_change', 'comment_added', 'comment_resolved']
+              && (isRoomOwnerData(getRoom(roomId)) || isRoomReviewerData(getRoom(roomId))))
+            || (incoming().type in ['file_uploaded', 'file_created', 'member_invited', 'member_removed']
+              && isRoomOwnerData(getRoom(roomId)))
+          );
+
+        allow update, delete: if false;
+      }
+
+      // ---- Automated Email Digest Schedules (Strictly Owner-Only / Contains Recipient PII) ----
+      match /digestSchedules/{scheduleId} {
+        allow get: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(scheduleId)
+          && isRoomOwner(roomId);
+        allow list: if hasVerifiedEmail() && isRoomOwner(roomId);
+
+        allow create: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(scheduleId)
+          && isValidDigestSchedule(incoming(), roomId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isRoomOwner(roomId);
+
+        allow update: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(scheduleId)
+          && isValidDigestSchedule(incoming(), roomId)
+          && incoming().roomId == existing().roomId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'enabled', 'frequency', 'dayOfWeek', 'dayOfMonth', 'sendTime', 'timezone',
+            'recipients', 'lookbackDays',
+            'includeEngagement', 'includeReviews', 'includeSignoffs', 'includeMilestones',
+            'customIntro', 'nextRunIso', 'lastSentIso', 'updatedAt'
+          ])
+          && isRoomOwner(roomId);
+
+        allow delete: if hasVerifiedEmail()
+          && isValidId(roomId) && isValidId(scheduleId)
+          && isRoomOwner(roomId);
+      }
+    }
+
+    // ---------- Legacy v1 Private Rooms (Read/Delete Only for Migration) ----------
+    match /users/{userId}/rooms/{roomId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(roomId);
+      allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow delete: if hasVerifiedEmail() && request.auth.uid == userId && isValidId(userId) && isValidId(roomId);
+
+      match /fileMeta/{fileId} {
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow delete: if hasVerifiedEmail() && request.auth.uid == userId && isValidId(fileId);
+      }
+
+      match /comments/{commentId} {
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow delete: if hasVerifiedEmail() && request.auth.uid == userId && isValidId(commentId);
+      }
+    }
+
+    // ---------- Reusable Room Templates (Owner-Only) ----------
+    match /users/{userId}/roomTemplates/{templateId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(templateId);
+      allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+      allow create: if hasVerifiedEmail()
+        && request.auth.uid == userId
+        && isValidId(userId) && isValidId(templateId)
+        && isValidRoomTemplate(incoming(), userId)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if hasVerifiedEmail()
+        && request.auth.uid == userId
+        && isValidId(userId) && isValidId(templateId);
+    }
+  }
+}

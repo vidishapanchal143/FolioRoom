@@ -762,6 +762,140 @@ export function getDriveImagePreviewUrl(fileId: string): string {
   return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1600`;
 }
 
+export type RevisionVisualKind = 'image' | 'pdf';
+
+const IMAGE_EXTENSIONS = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+  'svg',
+  'bmp',
+  'avif',
+  'ico',
+  'tif',
+  'tiff',
+]);
+
+export function getRevisionVisualKind(
+  file: Pick<DriveItem, 'name' | 'mimeType'>,
+  revision?: Pick<DriveRevision, 'mimeType' | 'exportLinks' | 'originalFilename'>
+): RevisionVisualKind | null {
+  const mime = (revision?.mimeType || file.mimeType || '').toLowerCase();
+  const name = (revision?.originalFilename || file.name || '').toLowerCase();
+  const ext = name.includes('.') ? name.split('.').pop() ?? '' : '';
+
+  if (mime.startsWith('image/') || IMAGE_EXTENSIONS.has(ext)) {
+    return 'image';
+  }
+  if (mime === 'application/pdf' || ext === 'pdf') {
+    return 'pdf';
+  }
+  if (
+    mime === GOOGLE_FILE_MIMES.doc ||
+    mime === GOOGLE_FILE_MIMES.slide ||
+    mime === GOOGLE_FILE_MIMES.sheet ||
+    Boolean(revision?.exportLinks?.['application/pdf'])
+  ) {
+    return 'pdf';
+  }
+  return null;
+}
+
+export function isRevisionVisuallyComparable(
+  file: Pick<DriveItem, 'name' | 'mimeType'>,
+  revisions: Pick<DriveRevision, 'mimeType' | 'exportLinks' | 'originalFilename'>[]
+): boolean {
+  if (revisions.length < 2) return false;
+  const kind = getRevisionVisualKind(file, revisions[0]) ?? getRevisionVisualKind(file);
+  if (!kind) return false;
+  const isWorkspace = file.mimeType.startsWith('application/vnd.google-apps.');
+  if (!isWorkspace) return true;
+  // For Google Workspace files, require at least one revision with a PDF export link
+  return revisions.some((r) => Boolean(r.exportLinks?.['application/pdf']));
+}
+
+const MAX_VISUAL_REVISION_BYTES = 25 * 1024 * 1024; // 25 MB safety cap
+
+export async function fetchDriveRevisionVisual(
+  token: string,
+  file: Pick<DriveItem, 'id' | 'name' | 'mimeType'>,
+  revision: DriveRevision,
+  signal?: AbortSignal
+): Promise<{
+  objectUrl: string;
+  kind: RevisionVisualKind;
+  sourceLabel: string;
+  sizeBytes: number;
+}> {
+  const isWorkspace = file.mimeType.startsWith('application/vnd.google-apps.');
+  const pdfExportUrl = revision.exportLinks?.['application/pdf'];
+
+  if (isWorkspace && !pdfExportUrl) {
+    throw new Error(
+      'Google Drive did not provide a PDF snapshot for this revision.'
+    );
+  }
+
+  const kind: RevisionVisualKind = isWorkspace
+    ? 'pdf'
+    : getRevisionVisualKind(file, revision) ?? 'pdf';
+
+  const url =
+    isWorkspace && pdfExportUrl
+      ? pdfExportUrl
+      : `${DRIVE_API}/files/${encodeURIComponent(
+          file.id
+        )}/revisions/${encodeURIComponent(revision.id)}?alt=media`;
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+
+  if (res.status === 401) throw new DriveAuthError();
+  if (res.status === 403 || res.status === 404) {
+    throw new Error(
+      'This revision cannot be previewed with your current Google Drive permissions.'
+    );
+  }
+  if (!res.ok) {
+    throw new Error(`Could not load visual revision (${res.status}).`);
+  }
+
+  const contentLengthHeader = res.headers.get('content-length');
+  if (contentLengthHeader) {
+    const parsedLength = Number(contentLengthHeader);
+    if (Number.isFinite(parsedLength) && parsedLength > MAX_VISUAL_REVISION_BYTES) {
+      throw new Error('This revision exceeds the 25 MB inline preview limit.');
+    }
+  }
+
+  const rawBlob = await res.blob();
+  if (rawBlob.size > MAX_VISUAL_REVISION_BYTES) {
+    throw new Error('This revision exceeds the 25 MB inline preview limit.');
+  }
+
+  const targetMime =
+    kind === 'pdf'
+      ? 'application/pdf'
+      : rawBlob.type || revision.mimeType || file.mimeType || 'image/png';
+  const typedBlob =
+    rawBlob.type === targetMime ? rawBlob : new Blob([rawBlob], { type: targetMime });
+
+  return {
+    objectUrl: URL.createObjectURL(typedBlob),
+    kind,
+    sourceLabel: isWorkspace
+      ? 'Workspace PDF snapshot'
+      : kind === 'pdf'
+        ? 'PDF revision'
+        : 'Original image revision',
+    sizeBytes: typedBlob.size,
+  };
+}
+
 export function uploadDriveFileVersion(
   token: string,
   fileId: string,

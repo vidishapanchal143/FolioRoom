@@ -5,8 +5,16 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const repoName = process.env.GITHUB_REPOSITORY?.split('/')[1];
+  const isUserSite = repoName?.toLowerCase().endsWith('.github.io');
+  const base =
+    process.env.VITE_BASE_PATH ||
+    (process.env.GITHUB_ACTIONS && repoName && !isUserSite
+      ? `/${repoName}/`
+      : '/');
+
   return {
-    base: '/FolioRoom/',
+    base,
     plugins: [
       react(),
       tailwindcss(),

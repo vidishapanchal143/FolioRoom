@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { AlertCircle, FolderOpen, Layers, MessageSquareText, Moon, Sun } from 'lucide-react';
 import type { ThemeMode } from '../types';
 
-const HERO_IMAGE = '/src/assets/images/dealroom_connect_hero_1798305569335.jpg';
+import HERO_IMAGE from '../assets/images/dealroom_connect_hero_1798305569335.jpg';
 
 interface SignedOutLandingProps {
   onSignIn: () => void;

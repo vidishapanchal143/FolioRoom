@@ -37,8 +37,8 @@ import type {
   ThemeMode,
 } from '../types';
 
-const LIGHT_COVER = '/src/assets/images/room_cover_editorial_1798305568990.jpg';
-const DARK_COVER = '/src/assets/images/room_cover_briefing_1798305568957.jpg';
+import LIGHT_COVER from '../assets/images/room_cover_editorial_1798305568990.jpg';
+import DARK_COVER from '../assets/images/room_cover_briefing_1798305568957.jpg';
 
 type DirectoryFilter = 'active' | 'unread' | 'pinned' | 'shared' | 'attention' | 'archived';
 type DirectorySort = 'updated' | 'client' | 'notes' | 'approved';

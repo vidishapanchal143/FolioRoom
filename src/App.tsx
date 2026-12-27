@@ -188,11 +188,11 @@ import {
   type TopNavSection,
   type ViewMode,
 } from './types';
+import LIGHT_COVER from './assets/images/room_cover_editorial_1798305568990.jpg';
+import DARK_COVER from './assets/images/room_cover_briefing_1798305568957.jpg';
 
 const THEME_STORAGE_KEY = 'folioroom_theme_pref';
 const VIEW_STORAGE_KEY = 'folioroom_view_pref';
-const LIGHT_COVER = '/src/assets/images/room_cover_editorial_1798305568990.jpg';
-const DARK_COVER = '/src/assets/images/room_cover_briefing_1798305568957.jpg';
 
 function loadThemePref(): ThemeMode {
   try {

@@ -522,7 +522,7 @@ function PreviewDrawerInner({
             </div>
           </dl>
 
-          {/* Google Drive Version History & Timestamp Diff Viewer */}
+          {/* Google Drive Version History & Visual/Text Revision Diff Viewer */}
           {token && !presentationMode && (
             <VersionHistoryPanel
               item={item}
@@ -531,6 +531,12 @@ function PreviewDrawerInner({
               lastReviewLabel={lastReviewLabel}
               canUploadVersion={Boolean(isOwner)}
               onVersionUploaded={onVersionUploaded}
+              hasSavedRoom={hasSavedRoom}
+              role={role}
+              approvalMode={approvalMode}
+              mySignoff={mySignoff ?? null}
+              onSaveSignoff={onSaveSignoff}
+              onAddComment={onAddComment}
             />
           )}
 

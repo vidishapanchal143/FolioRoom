@@ -8,6 +8,7 @@ import {
   Columns2,
   Download,
   ExternalLink,
+  Eye,
   GitCompare,
   History,
   Loader2,
@@ -20,11 +21,20 @@ import { formatDateTime, formatFileSize, formatRelativeTime } from '../lib/class
 import {
   downloadDriveRevision,
   isRevisionTextDiffable,
+  isRevisionVisuallyComparable,
   listFileRevisions,
   uploadDriveFileVersion,
 } from '../lib/drive';
-import type { DriveItem, DriveRevision } from '../types';
+import type {
+  ApprovalMode,
+  DeliverableSignoff,
+  DriveItem,
+  DriveRevision,
+  EffectiveRole,
+  SignoffDecision,
+} from '../types';
 import { RevisionTextDiffModal } from './RevisionTextDiffModal';
+import { VisualRevisionCompareModal } from './VisualRevisionCompareModal';
 
 interface VersionHistoryPanelProps {
   item: DriveItem;
@@ -33,6 +43,16 @@ interface VersionHistoryPanelProps {
   lastReviewLabel?: string;
   canUploadVersion?: boolean;
   onVersionUploaded?: (updatedItem: DriveItem) => void;
+  hasSavedRoom?: boolean;
+  role?: EffectiveRole;
+  approvalMode?: ApprovalMode;
+  mySignoff?: DeliverableSignoff | null;
+  onSaveSignoff?: (
+    item: DriveItem,
+    decision: SignoffDecision,
+    note: string
+  ) => Promise<void>;
+  onAddComment?: (item: DriveItem, body: string) => Promise<void>;
 }
 
 function formatDurationDiff(ms: number): string {
@@ -90,6 +110,12 @@ export function VersionHistoryPanel({
   lastReviewLabel,
   canUploadVersion = false,
   onVersionUploaded,
+  hasSavedRoom = false,
+  role = 'viewer',
+  approvalMode = 'single_status',
+  mySignoff = null,
+  onSaveSignoff,
+  onAddComment,
 }: VersionHistoryPanelProps) {
   const [open, setOpen] = useState(false);
   const [revisions, setRevisions] = useState<DriveRevision[]>([]);
@@ -102,6 +128,7 @@ export function VersionHistoryPanel({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [diffModalOpen, setDiffModalOpen] = useState(false);
+  const [visualCompareOpen, setVisualCompareOpen] = useState(false);
   const versionInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -112,6 +139,7 @@ export function VersionHistoryPanel({
     setLoadedForId(null);
     setCompareIds([]);
     setDiffModalOpen(false);
+    setVisualCompareOpen(false);
     setUploadingVersion(false);
     setUploadProgress(0);
   }, [item.id]);
@@ -258,6 +286,18 @@ export function VersionHistoryPanel({
   }, [revisions, lastReviewAt]);
 
   const canDownloadBinary = !isGoogleWorkspaceMime(item.mimeType);
+  const canVisualCompare = useMemo(
+    () => isRevisionVisuallyComparable(item, revisions),
+    [item, revisions]
+  );
+
+  const openVisualCompareLatest = () => {
+    if (revisions.length < 2) return;
+    if (compareIds.length !== 2) {
+      setCompareIds([revisions[1].id, revisions[0].id]);
+    }
+    setVisualCompareOpen(true);
+  };
 
   return (
     <section className="border-b border-[var(--border)] pb-4">
@@ -368,16 +408,28 @@ export function VersionHistoryPanel({
                 </div>
 
                 {revisions.length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={
-                      comparison ? () => setCompareIds([]) : handleCompareLatestVsPrev
-                    }
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
-                  >
-                    <GitCompare className="w-3 h-3" />
-                    {comparison ? 'Clear diff' : 'Compare latest'}
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    {canVisualCompare && (
+                      <button
+                        type="button"
+                        onClick={openVisualCompareLatest}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                      >
+                        <Eye className="w-3 h-3" />
+                        Visual compare
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={
+                        comparison ? () => setCompareIds([]) : handleCompareLatestVsPrev
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--foreground-secondary)] hover:text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      <GitCompare className="w-3 h-3" />
+                      {comparison ? 'Clear diff' : 'Compare latest'}
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -458,21 +510,59 @@ export function VersionHistoryPanel({
                     </span>
                   </div>
 
-                  {isRevisionTextDiffable(item, comparison.newer) ||
-                  isRevisionTextDiffable(item, comparison.older) ? (
-                    <button
-                      type="button"
-                      onClick={() => setDiffModalOpen(true)}
-                      className="w-full mt-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--accent)] text-white text-[11px] font-medium hover:opacity-95 transition-opacity cursor-pointer"
-                    >
-                      <Columns2 className="w-3.5 h-3.5" />
-                      Side-by-side text diff
-                    </button>
-                  ) : (
-                    <p className="text-[11px] text-[var(--muted)] pt-1">
-                      Side-by-side text diff is supported for Google Docs, plain text, Markdown, CSV, JSON, and code files.
-                    </p>
-                  )}
+                  {(() => {
+                    const newerMs = comparison.newer.modifiedTime
+                      ? new Date(comparison.newer.modifiedTime).getTime()
+                      : null;
+                    const isNewerAfterReview = Boolean(
+                      lastReviewAt &&
+                        newerMs !== null &&
+                        newerMs > lastReviewAt.getTime() + 1000
+                    );
+                    return isNewerAfterReview ? (
+                      <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-500/12 border border-amber-500/30 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        <Clock className="w-3 h-3" />
+                        v{comparison.newerVersion} was uploaded after {lastReviewLabel || 'last review'}
+                      </div>
+                    ) : null;
+                  })()}
+
+                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                    {canVisualCompare && (
+                      <button
+                        type="button"
+                        onClick={() => setVisualCompareOpen(true)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--accent)] text-white text-[11px] font-medium hover:opacity-95 transition-opacity cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Visual compare
+                      </button>
+                    )}
+
+                    {(isRevisionTextDiffable(item, comparison.newer) ||
+                      isRevisionTextDiffable(item, comparison.older)) && (
+                      <button
+                        type="button"
+                        onClick={() => setDiffModalOpen(true)}
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-medium transition-opacity cursor-pointer ${
+                          canVisualCompare
+                            ? 'border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--surface-subtle)]'
+                            : 'bg-[var(--accent)] text-white hover:opacity-95'
+                        }`}
+                      >
+                        <Columns2 className="w-3.5 h-3.5" />
+                        Side-by-side text diff
+                      </button>
+                    )}
+                  </div>
+
+                  {!canVisualCompare &&
+                    !isRevisionTextDiffable(item, comparison.newer) &&
+                    !isRevisionTextDiffable(item, comparison.older) && (
+                      <p className="text-[11px] text-[var(--muted)] pt-1">
+                        Inline diff is supported for images, PDFs, Google Docs/Slides/Sheets snapshots, Markdown, CSV, JSON, and code files.
+                      </p>
+                    )}
                 </div>
               ) : compareIds.length === 1 ? (
                 <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-dashed border-[var(--border-strong)] text-[11px] text-[var(--muted)]">
@@ -666,6 +756,26 @@ export function VersionHistoryPanel({
               : null
           }
           onClose={() => setDiffModalOpen(false)}
+        />
+      )}
+
+      {revisions.length >= 2 && canVisualCompare && (
+        <VisualRevisionCompareModal
+          open={visualCompareOpen}
+          file={item}
+          token={token}
+          revisions={revisions}
+          initialOlderId={comparison ? comparison.older.id : revisions[1].id}
+          initialNewerId={comparison ? comparison.newer.id : revisions[0].id}
+          lastReviewAt={lastReviewAt}
+          lastReviewLabel={lastReviewLabel}
+          hasSavedRoom={hasSavedRoom}
+          role={role}
+          approvalMode={approvalMode}
+          mySignoff={mySignoff}
+          onSaveSignoff={onSaveSignoff}
+          onAddComment={onAddComment}
+          onClose={() => setVisualCompareOpen(false)}
         />
       )}
     </section>
